@@ -1,0 +1,6 @@
+﻿manifest:
+  version: 1
+
+modules:
+  - name: mx8650
+    path: app/drivers/sensor/mx8650

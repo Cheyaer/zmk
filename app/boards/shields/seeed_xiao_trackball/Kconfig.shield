@@ -1,0 +1,15 @@
+config SHIELD_SEEED_XIAO_TRACKBALL
+    def_bool $(shields_list_contains,seeed_xiao_trackball)
+    select SPI
+    select ZMK_POINTING
+
+# 外部ファイルに頼らず、ここで直接「型(bool)」を宣言します
+config MX8650
+    bool "MX8650 optical sensor driver"
+    default y if SHIELD_SEEED_XIAO_TRACKBALL
+    help
+      Enable driver for MX8650.
+
+config MX_TRACKBALL
+    bool "Enable trackball features"
+    default y if SHIELD_SEEED_XIAO_TRACKBALL

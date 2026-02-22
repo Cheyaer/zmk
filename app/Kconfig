@@ -712,3 +712,5 @@ osource "$(ZMK_CONFIG)/boards/shields/*/Kconfig.shield"
 rsource "Kconfig.defaults"
 
 source "Kconfig.zephyr"
+
+osource "drivers/sensor/mx8650/Kconfig"

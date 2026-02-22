@@ -1,0 +1,5 @@
+﻿zephyr_library_named(mx8650)
+zephyr_library_sources(mx8650.c)
+# 依存関係を「システム全体」に広げて、生成物の完成を確実に待たせる
+zephyr_library_link_libraries(zephyr_interface)
+add_dependencies(zephyr_final zephyr_generated_headers)
