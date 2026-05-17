@@ -1,9 +1,6 @@
 if SHIELD_SEEED_XIAO_TRACKBALL
-
-config ZMK_KEYBOARD_NAME
-    default "TenKeyTB"
-
-config ZMK_BLE
-    def_bool y
-
+    config ZMK_USB
+        default y
+    config ZMK_BLE
+        default y
 endif

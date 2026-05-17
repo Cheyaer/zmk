@@ -1,0 +1,10 @@
+file_format: "1"
+id: tenkey_tb
+name: TenKey TB
+type: shield
+requires: [xiao_ble]
+features:
+  - keys
+  - studio
+siblings:
+  - tenkey_tb

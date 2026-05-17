@@ -1,0 +1,5 @@
+config INPUT_MX8650
+    bool "MX8650 optical mouse sensor driver"
+    default y
+    depends on DT_HAS_ZMK_MX8650_ENABLED
+    select GPIO

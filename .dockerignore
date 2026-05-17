@@ -1,0 +1,18 @@
+# Exclude everything by default
+**
+
+# Allow Dockerfile and build context necessary files
+!Dockerfile
+!app/
+!app/**
+!modules/
+!modules/**
+
+# Ignore common heavy or irrelevant folders
+.git
+.git/**
+venv
+node_modules
+build
+out
+*.log

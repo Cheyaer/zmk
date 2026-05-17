@@ -1,0 +1,474 @@
+#define DT_DRV_COMPAT zmk_mx8650
+
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/sensor.h>
+#include <zephyr/input/input.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
+
+#define MX8650_REG_PID1             0x00
+#define MX8650_REG_PID2             0x01
+#define MX8650_REG_MOTION           0x02
+#define MX8650_REG_DELTA_X          0x03
+#define MX8650_REG_DELTA_Y          0x04
+#define MX8650_REG_OPERATION_MODE   0x05
+#define MX8650_REG_CONFIGURATION    0x06
+#define MX8650_REG_IMAGE_QUALITY    0x07
+#define MX8650_REG_OPERATION_STATE  0x08
+#define MX8650_REG_WRITE_PROTECT    0x09
+#define MX8650_REG_SLEEP1_SETTING   0x0A
+#define MX8650_REG_ENTER_TIME       0x0B
+#define MX8650_REG_SLEEP2_SETTING   0x0C
+#define MX8650_REG_IMAGE_THRESHOLD  0x0D
+#define MX8650_REG_IMAGE_RECOGNITION 0x0E
+
+#define MX8650_PID1_VALUE 0x30
+#define MX8650_PID2_MASK  0xF0
+#define MX8650_PID2_VALUE 0x50
+
+#define MX8650_MOTION_BIT  BIT(7)
+
+#define MX8650_CFG_RESET      BIT(7)
+#define MX8650_CFG_MOTSWK     BIT(6)
+#define MX8650_CFG_PD_EN      BIT(3)
+
+#define MX8650_OP_SLEEP_EN    BIT(4)
+#define MX8650_OP_SLEEP2_EN   BIT(3)
+#define MX8650_OP_WAKEUP      BIT(0)
+
+#define DT_DRV_COMPAT zmk_mx8650
+
+LOG_MODULE_REGISTER(mx8650, LOG_LEVEL_INF);
+
+struct mx8650_config {
+    struct gpio_dt_spec sclk;
+    struct gpio_dt_spec sdio;    uint16_t cpi;
+    uint16_t poll_interval_ms;
+};
+
+struct mx8650_data {
+    const struct device *dev;
+    int16_t dx;
+    int16_t dy;
+    struct k_work_delayable poll_work;
+    uint32_t idle_poll_ms;
+    uint32_t active_poll_ms;
+    bool active;
+};
+
+static inline void mx8650_delay(void)
+{
+    k_busy_wait(4);
+}
+
+static int sdio_output(const struct mx8650_config *cfg)
+{
+    return gpio_pin_configure_dt(&cfg->sdio,
+                                 GPIO_OUTPUT_HIGH);
+}
+
+static int sdio_input(const struct mx8650_config *cfg)
+{
+    return gpio_pin_configure_dt(&cfg->sdio,
+                                 GPIO_INPUT);
+}
+
+static inline void sclk_high(const struct mx8650_config *cfg)
+{
+    gpio_pin_set_dt(&cfg->sclk, 1);
+}
+
+static inline void sclk_low(const struct mx8650_config *cfg)
+{
+    gpio_pin_set_dt(&cfg->sclk, 0);
+}
+
+static inline void sdio_write(const struct mx8650_config *cfg,
+                              int value)
+{
+    gpio_pin_set_dt(&cfg->sdio, value);
+}
+
+static inline int sdio_read(const struct mx8650_config *cfg)
+{
+    return gpio_pin_get_dt(&cfg->sdio);
+}
+
+static void mx8650_write_bit(const struct mx8650_config *cfg,
+                             uint8_t bit)
+{
+    sclk_low(cfg);
+    sdio_write(cfg, bit);
+    mx8650_delay();
+
+    sclk_high(cfg);
+    mx8650_delay();
+}
+
+static uint8_t mx8650_read_bit(const struct mx8650_config *cfg)
+{
+    uint8_t bit;
+
+    sclk_low(cfg);
+    mx8650_delay();
+
+    sclk_high(cfg);
+    mx8650_delay();
+
+    bit = sdio_read(cfg);
+
+    sclk_low(cfg);
+    mx8650_delay();
+
+    return bit;
+}
+
+static void mx8650_write_byte(const struct mx8650_config *cfg,
+                              uint8_t value)
+{
+    for (int i = 7; i >= 0; i--) {
+        mx8650_write_bit(cfg, (value >> i) & 1);
+    }
+}
+
+static uint8_t mx8650_read_byte(const struct mx8650_config *cfg)
+{
+    uint8_t value = 0;
+
+    for (int i = 0; i < 8; i++) {
+        value <<= 1;
+        value |= mx8650_read_bit(cfg);
+    }
+
+    return value;
+}
+
+static int mx8650_reg_write(const struct device *dev,
+                            uint8_t reg,
+                            uint8_t value)
+{
+    const struct mx8650_config *cfg = dev->config;
+
+    sdio_output(cfg);
+
+    mx8650_write_byte(cfg, reg | 0x80);
+    mx8650_write_byte(cfg, value);
+
+    sclk_low(cfg);
+
+    return 0;
+}
+
+static int mx8650_reg_read(const struct device *dev,
+                           uint8_t reg,
+                           uint8_t *value)
+{
+    const struct mx8650_config *cfg = dev->config;
+    uint8_t data = 0;
+
+    sdio_output(cfg);
+
+    /* send read address */
+    mx8650_write_byte(cfg, reg & 0x7F);
+
+    /* release SDIO immediately after last address bit */
+    sdio_input(cfg);
+
+    for (int i = 7; i >= 0; i--) {
+
+        /* sensor updates on falling edge */
+        sclk_low(cfg);
+        mx8650_delay();
+
+        /* sample on rising edge */
+        sclk_high(cfg);
+        mx8650_delay();
+
+        if (sdio_read(cfg)) {
+            data |= BIT(i);
+        }
+    }
+
+    sclk_low(cfg);
+
+    /* regain bus ownership */
+    sdio_output(cfg);
+    sdio_write(cfg, 1);
+
+    *value = data;
+
+    return 0;
+}
+
+static int mx8650_set_cpi(const struct device *dev,
+                          uint16_t cpi)
+{
+    uint8_t cfg_reg = BIT(2);
+
+    switch (cpi) {
+    case 800:
+        cfg_reg |= 0x00;
+        break;
+    case 1000:
+        cfg_reg |= 0x01;
+        break;
+    case 1200:
+        cfg_reg |= 0x02;
+        break;
+    case 1600:
+        cfg_reg |= 0x03;
+        break;
+    default:
+        return -EINVAL;
+    }
+
+    return mx8650_reg_write(dev,
+                            MX8650_REG_CONFIGURATION,
+                            cfg_reg);
+}
+
+static int mx8650_verify(const struct device *dev)
+{
+    uint8_t pid1;
+    uint8_t pid2;
+
+    mx8650_reg_read(dev, MX8650_REG_PID1, &pid1);
+    mx8650_reg_read(dev, MX8650_REG_PID2, &pid2);
+
+    if (pid1 != MX8650_PID1_VALUE) {
+        LOG_ERR("invalid PID1: 0x%02x", pid1);
+        return -ENODEV;
+    }
+
+    if ((pid2 & MX8650_PID2_MASK) != MX8650_PID2_VALUE) {
+        LOG_ERR("invalid PID2: 0x%02x", pid2);
+        return -ENODEV;
+    }
+
+    return 0;
+}
+
+static int mx8650_motion_read(const struct device *dev,b
+                              int16_t *dx,
+                              int16_t *dy)
+{
+    uint8_t motion;
+    uint8_t x;
+    uint8_t y;
+    uint8_t iq;
+
+    mx8650_reg_read(dev, MX8650_REG_MOTION, &motion);
+
+    if (!(motion & MX8650_MOTION_BIT)) {
+        *dx = 0;
+        *dy = 0;
+        return 0;
+    }
+
+    mx8650_reg_read(dev, MX8650_REG_DELTA_X, &x);
+    mx8650_reg_read(dev, MX8650_REG_DELTA_Y, &y);
+    mx8650_reg_read(dev, MX8650_REG_IMAGE_QUALITY, &iq);
+    
+    LOG_INF("IQ=%d dx=%d dy=%d", iq, (int8_t)x, (int8_t)y);
+    int8_t sx = (int8_t)x;
+    int8_t sy = (int8_t)y;
+    if (iq < 20) {
+        *dx = 0; *dy = 0;
+    }
+    if (abs(sx) < 2) *dx = 0;
+    if (abs(sy) < 2) *dy = 0;
+    if(*dx ==0 && *dy == 0) {
+        return 0;
+    }
+
+    LOG_INF("IQ=%d dx=%d dy=%d", iq, sx, sy);
+
+    *dx = (int8_t)x;
+    *dy = (int8_t)y;
+
+    return 0;
+}
+
+static int mx8650_sample_fetch(const struct device *dev,
+                               enum sensor_channel chan)
+{
+    struct mx8650_data *data = dev->data;
+
+    int16_t dx, dy;
+
+    /* datasheet準拠 burst read */
+    mx8650_motion_read(dev, &dx, &dy);
+
+    data->dx = dx;
+    data->dy = dy;
+
+    return 0;
+}
+
+static int mx8650_channel_get(const struct device *dev,
+                              enum sensor_channel chan,
+                              struct sensor_value *val)
+{
+    struct mx8650_data *data = dev->data;
+
+    switch (chan) {
+
+    case SENSOR_CHAN_POS_DX:
+        val->val1 = data->dx;
+        val->val2 = 0;
+        return 0;
+
+    case SENSOR_CHAN_POS_DY:
+        val->val1 = data->dy;
+        val->val2 = 0;
+        return 0;
+
+    default:
+        return -ENOTSUP;
+    }
+}
+
+static void mx8650_schedule_poll(struct mx8650_data *data)
+{
+    uint32_t delay = data->active ?
+        data->active_poll_ms :
+        data->idle_poll_ms;
+
+    k_work_schedule(&data->poll_work,
+                    K_MSEC(delay));
+}
+
+static void mx8650_poll_work(struct k_work *work)
+{
+    struct k_work_delayable *dwork =
+        k_work_delayable_from_work(work);
+
+    struct mx8650_data *data =
+        CONTAINER_OF(dwork,
+                     struct mx8650_data,
+                     poll_work);
+
+    const struct device *dev = data->dev;
+
+    int16_t dx = 0;
+    int16_t dy = 0;
+
+    int ret = mx8650_motion_read(dev, &dx, &dy);
+
+    if (ret) {
+        data->active = false;
+        mx8650_schedule_poll(data);
+        return;
+    }
+
+    if (dx || dy) {
+        data->active = true;
+        if (dx) {
+            input_report_rel(dev,
+                            INPUT_REL_X,
+                            dx,
+                            (dy == 0),
+                            K_NO_WAIT);
+        }
+        
+        if (dy) {
+            input_report_rel(dev,
+                         INPUT_REL_Y,
+                         dy,
+                         true,
+                         K_NO_WAIT);
+        }   
+    } else {
+        data->active = false;
+    }
+
+    mx8650_schedule_poll(data);
+}
+
+static int mx8650_init(const struct device *dev)
+{
+    const struct mx8650_config *cfg = dev->config;
+    struct mx8650_data *data = dev->data;
+
+    int ret;
+
+    data->dev = dev;
+
+    if (!gpio_is_ready_dt(&cfg->sclk) ||
+        !gpio_is_ready_dt(&cfg->sdio)) {
+        return -ENODEV;
+    }
+
+    ret = gpio_pin_configure_dt(&cfg->sclk,
+                                GPIO_OUTPUT_HIGH);
+    if (ret) {
+        return ret;
+    }
+
+    ret = gpio_pin_configure_dt(&cfg->sdio,
+                                GPIO_OUTPUT_HIGH);
+    if (ret) {
+        return ret;
+    }
+
+    k_msleep(50);
+
+    ret = mx8650_verify(dev);
+    if (ret) {
+        return ret;
+    }
+
+    ret = mx8650_set_cpi(dev, cfg->cpi);
+    if (ret) {
+        return ret;
+    }
+
+    ret = mx8650_reg_write(dev,
+                           MX8650_REG_OPERATION_MODE,
+                           0xB8);
+    if (ret) {
+        return ret;
+    }
+
+    data->idle_poll_ms = MAX(cfg->poll_interval_ms, 50);
+    data->active_poll_ms = MAX(cfg->poll_interval_ms / 2, 20);
+    data->active = false;
+
+    k_work_init_delayable(&data->poll_work,
+                          mx8650_poll_work);
+
+    k_work_schedule(&data->poll_work,
+                    K_MSEC(data->idle_poll_ms));
+
+    LOG_INF("MX8650 initialized");
+
+    return 0;
+}
+
+static const struct sensor_driver_api mx8650_api = {
+    .sample_fetch = mx8650_sample_fetch,
+    .channel_get = mx8650_channel_get,
+};
+
+#define MX8650_INIT(inst) \
+    static struct mx8650_data mx8650_data_##inst; \
+    \
+    static const struct mx8650_config mx8650_config_##inst = { \
+        .sclk = GPIO_DT_SPEC_INST_GET(inst, sclk_gpios), \
+        .sdio = GPIO_DT_SPEC_INST_GET(inst, sdio_gpios), \
+                .cpi = DT_INST_PROP(inst, cpi), \
+        .poll_interval_ms = DT_INST_PROP(inst, poll_interval_ms), \
+    }; \
+    \
+    DEVICE_DT_INST_DEFINE(inst, \
+                          mx8650_init, \
+                          NULL, \
+                          &mx8650_data_##inst, \
+                          &mx8650_config_##inst, \
+                          POST_KERNEL, \
+                          CONFIG_KERNEL_INIT_PRIORITY_DEVICE, \
+                          &mx8650_api);
+
+DT_INST_FOREACH_STATUS_OKAY(MX8650_INIT)

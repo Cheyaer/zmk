@@ -1,0 +1,236 @@
+#include <behaviors.dtsi>
+#include <input/processors.dtsi>
+#include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/bt.h>
+#include <dt-bindings/zmk/pointing.h>
+#include <input/processors.dtsi>
+#include <dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/zmk/input_transform.h>
+#include <dt-bindings/zmk/mouse.h> 
+
+#undef ZMK_POINTING_DEFAULT_MOVE_VAL
+#define ZMK_POINTING_DEFAULT_MOVE_VAL 800
+#undef ZMK_POINTING_DEFAULT_SCRL_VAL
+#define ZMK_POINTING_DEFAULT_SCRL_VAL 120
+
+// 速度変更用レイヤー番号
+#define WARP 4      // 速度加速用レイヤー
+#define SNIPE 5     // 速度減速用レイヤー
+#define BSCRL 6     // ボールスクロール用レイヤー
+
+
+&msc_input_listener {
+    warp {
+        layers = <WARP>;
+        input-processors = <&zip_wheel_scaler 4 1>;
+    };
+    precision {
+        layers = <SNIPE>;
+        input-processors = <&zip_wheel_scaler 1 2>;
+    };
+    ballscroll {
+        layers = <BSCRL>;
+        input-processors = <&zip_wheel_scaler 1 2>;
+    };
+};
+
+&mmv_input_listener {
+    compatible = "zmk,input-listener";
+    device = <&mx8650>;
+    status = "okay";
+
+    input-processors = <&zip_xy_scaler 1 1>;
+    warp {
+        layers = <WARP>;
+        input-processors = <&zip_xy_scaler 2 1>;
+    };
+    precision {
+        layers = <SNIPE>;
+        input-processors = <&zip_xy_scaler 1 4>;
+    };
+    ballscroll {
+        layers = <BSCRL>;
+        input-processors = <&zip_xy_transform (INPUT_TRANSFORM_Y_INVERT)
+                            &zip_xy_to_scroll_mapper
+                            &zip_scroll_scaler 1 8>;
+    };
+};
+
+/ {
+    input_processors {
+        zip_wheel_scaler: zip_wheel_scaler {
+            compatible = "zmk,input-processor-scaler";
+            #input-processor-cells = <2>;
+            type = <INPUT_EV_REL>;
+            codes = <INPUT_REL_WHEEL>;
+            track-remainders;
+        };
+    };
+
+
+
+    macros {
+        pw_macro_mac: pw_macro_mac {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <
+                // CARET (Shift + 6)
+                &macro_press &kp LSHIFT &macro_tap &kp N6 &macro_release &kp LSHIFT
+                // Shift + A
+                &macro_press &kp LSHIFT &macro_tap &kp A  &macro_release &kp LSHIFT
+                // AT_SIGN (Shift + 2)
+                &macro_press &kp LSHIFT &macro_tap &kp N2 &macro_release &kp LSHIFT
+                // a
+                &macro_tap &kp A
+                // c
+                &macro_tap &kp C
+                // n
+                &macro_tap &kp N
+                // 1
+                &macro_tap &kp N1
+                // s
+                &macro_tap &kp S
+                // c
+                &macro_tap &kp C
+                // 9
+                &macro_tap &kp N9
+                // 4
+                &macro_tap &kp N4
+                // w
+                &macro_tap &kp W
+                // s
+                &macro_tap &kp S
+                // DOLLAR (Shift + 4)
+                &macro_press &kp LSHIFT &macro_tap &kp N4 &macro_release &kp LSHIFT
+            >;
+        };
+
+        pw_macro_win: pw_macro_win {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <&kp N1 &kp N0 &kp N6 &kp N6 &kp N1 &kp N3 &kp N0 &kp N3>;
+        };
+
+        ch_macro_mac: ch_macro_mac {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <&bt BT_SEL 0 &to 0>;
+        };
+
+        ch_macro_win: ch_macro_win {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <&bt BT_SEL 1 &to 2>;
+        };
+    };
+
+    behaviors {
+        mouse_scroll_y_encoder: mouse_scroll_y_encoder {
+            compatible = "zmk,behavior-sensor-rotate";
+            #sensor-binding-cells = <0>;
+            bindings = <&msc SCRL_UP>, <&msc SCRL_DOWN>;
+            tap-ms = <40>;
+        };
+        mouse_scroll_x_encoder: mouse_scroll_x_encoder {
+            compatible = "zmk,behavior-sensor-rotate";
+            #sensor-binding-cells = <0>;
+            bindings = <&msc SCRL_LEFT>, <&msc SCRL_RIGHT>;
+            tap-ms = <40>;
+        };
+
+        lmk: layer_click {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "tap-preferred";
+            tapping-term-ms = <200>;
+            bindings = <&mo>, <&mkp>;
+            display-name = "Layer-Click";
+        };
+    };
+    keymap {
+        compatible = "zmk,keymap";
+
+        // LAYER 0: Mac (BT 0) Base
+        // 左上:Winへ | 戻る     | 進む
+        // 左中:Macへ | 中クリ   | なし
+        // 左下:L1/L点| 右クリ   | なし
+        default_layer_mac {
+            bindings = <
+                &bt BT_SEL 2    &kp A           &lmk 1 MB4  &lmk 1 MB4     
+                &ch_macro_win   &bt BT_SEL 3    &mkp MB3    &mkp MB3        
+                &mkp LCLK       &none           &mkp MB2    &mkp MB2      
+            >;
+            sensor-bindings = <&mouse_scroll_y_encoder>; 
+       };
+
+        // LAYER 1: Mac (BT 0) Shift
+        // 左上:BT3   | 戻る(t)  | なし
+        // 左中:BT2   | 中(t)    | パスワード
+        // 左下:L1(t) | 右(t)    | なし
+        shift_layer_mac {
+            bindings = <
+                &bt BT_SEL 1    &trans          &trans         &trans       
+                &bt BT_SEL 0    &bt BT_SEL 2    &trans         &mo BSCRL
+                &trans          &bt BT_CLR      &trans         &pw_macro_mac       
+            >;
+            sensor-bindings = <&mouse_scroll_x_encoder>;
+        };
+
+        // LAYER 2: Win (BT 1) Base
+        // 左上:Winへ | 戻る     | 進む
+        // 左中:Macへ | 中クリ   | なし
+        // 左下:L1/L点| 右クリ   | なし
+        default_layer_win {
+            bindings = <
+                &bt BT_SEL 2        &kp A           &lmk 3 MB4     &lmk 3 MB4
+                &ch_macro_mac       &bt BT_SEL 3    &mkp MCLK      &mkp MCLK
+                &mkp LCLK           &none           &mkp RCLK      &mkp RCLK
+            >;
+            sensor-bindings = <&mouse_scroll_y_encoder>; 
+        };
+
+        // LAYER 3: Win (BT 1) Shift
+        // 左上:BT3   | 戻る(t)  | なし
+        // 左中:BT2   | 中(t)    | パスワード
+        // 左下:L1(t) | 右(t)    | なし
+        shift_layer_win {
+            bindings = <
+                &bt BT_SEL 1    &trans         &trans         &trans
+                &bt BT_SEL 0    &bt BT_SEL 2   &trans         &mo BSCRL
+                &trans          &bt BT_CLR     &trans         &pw_macro_win
+            >;
+            sensor-bindings = <&mouse_scroll_x_encoder>;
+        };
+
+        // 速度加速用レイヤー
+        // キーマップの変更を行わない
+        wrap_layer {
+            bindings = <
+                &trans          &trans          &trans     &trans
+                &trans          &trans          &trans     &trans   
+                &trans          &trans          &trans     &trans   
+            >;
+       };
+
+        // 速度提言用レイヤー
+        // キーマップの変更を行わない
+        snipe_layer {
+            bindings = <
+                &trans          &trans          &trans     &trans
+                &trans          &trans          &trans     &trans   
+                &trans          &trans          &trans     &trans   
+            >;
+       };
+
+        // ボールスクロール用レイヤー
+        // キーマップの変更を行わない
+        bscrl_layer {
+            bindings = <
+                &trans          &trans          &trans     &trans
+                &trans          &trans          &trans     &trans   
+                &trans          &trans          &trans     &trans   
+            >;
+       };
+
+    };
+};

@@ -108,6 +108,7 @@ target_sources(app PRIVATE src/main.c)
 
 add_subdirectory(src/display/)
 add_subdirectory_ifdef(CONFIG_SETTINGS src/settings/)
+add_subdirectory(drivers/sensors)
 
 if (CONFIG_ZMK_STUDIO_RPC)
   # For some reason this is failing if run from a different sub-file.

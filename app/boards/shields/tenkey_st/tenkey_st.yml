@@ -1,0 +1,10 @@
+file_format: "1"
+id: unikb_tenkey_st
+name: Unikb TenKey ST
+type: shield
+requires: [xiao_ble]
+features:
+  - keys
+  - studio
+siblings:
+  - unikb_tenkey_st

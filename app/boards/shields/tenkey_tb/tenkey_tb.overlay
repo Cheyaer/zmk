@@ -1,0 +1,46 @@
+#include <input/processors.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/zmk/matrix_transform.h>
+#include <dt-bindings/zmk/pointing.h>
+#include "tenkey_tb.dtsi"
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+        zmk,physical-layout = &physical_layout0;
+    };
+
+    /* 光学式センサー (D0, D1) */
+    mx8650: mx8650 {
+        compatible = "zmk,mx8650";
+        status = "okay";
+        
+        /* D0 (P0.02) を SDIO に設定 */
+        sdio-gpios = <&gpio0 2 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+        /* D1 (P0.03) を SCLK に設定 */
+        sclk-gpios = <&gpio0 3 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+         
+        cpi = <800>;
+        poll-interval-ms = <20>;
+
+    };
+
+    /* エンコーダー (D8, D9) */
+    left_encoder: encoder_left {
+        compatible = "alps,ec11";
+        a-gpios = <&gpio1 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        b-gpios = <&gpio1 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        steps = <24>;
+        status = "okay"; 
+    };
+
+    sensors {
+        compatible = "zmk,keymap-sensors";
+        sensors = <&left_encoder>;
+        triggers-per-rotation = <18>;
+    };
+};
+// &i2c0 { status = "disabled"; };
+// &spi0 { status = "disabled"; };
+// &uart0 { status = "disabled"; };
+// &adc { status = "disabled"; };

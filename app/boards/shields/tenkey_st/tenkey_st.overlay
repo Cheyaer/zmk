@@ -1,0 +1,58 @@
+#include <input/processors.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/zmk/matrix_transform.h>
+#include <dt-bindings/zmk/pointing.h>
+#include "tenkey_st.dtsi"
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+    };
+
+    joystick: analog-input {
+        compatible = "zmk,analog-input";
+        sampling-hz = <100>;            // (1)
+        x-ch {
+            io-channels = <&adc 0>;
+            mv-mid = <1660>;            // (2) → デバッグログの出力結果によって微修正する
+            mv-min-max = <1000>;        // (3) → 25~3225（1625±1600）mVの範囲で動作
+            mv-deadzone = <50>;         // (4)
+            scale-multiplier = <1>;     // (5)
+            scale-divisor = <100>;      // (6)
+            invert;
+            evt-type = <INPUT_EV_REL>;
+            input-code = <INPUT_REL_X>;
+        };
+        y-ch {
+            io-channels = <&adc 1>;
+            mv-mid = <1660>;            // (2) → デバッグログの出力結果によって微修正する
+            mv-min-max = <1000>;        // (3) → 25~3225（1625±1600）mVの範囲で動作
+            mv-deadzone = <50>;         // (4)
+            scale-multiplier = <1>;     // (5)
+            scale-divisor = <100>;      // (6)
+            invert;
+            evt-type = <INPUT_EV_REL>;
+            input-code = <INPUT_REL_Y>;
+        };
+    };
+
+    /* エンコーダー (D8, D9) */
+    left_encoder: encoder_left {
+        compatible = "alps,ec11";
+        a-gpios = <&xiao_d 8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        b-gpios = <&xiao_d 9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        steps = <24>;
+        status = "okay";
+ 
+    };
+
+    sensors {
+        compatible = "zmk,keymap-sensors";
+        sensors = <&left_encoder>;
+        triggers-per-rotation = <24>;
+    };
+};
+
+
+
+&adc { status = "okay"; };

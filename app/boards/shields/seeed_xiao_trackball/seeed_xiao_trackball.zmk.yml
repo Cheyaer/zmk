@@ -1,6 +1,0 @@
-file_format: "1"
-id: seeed_xiao_trackball
-name: Seeed XIAO Trackball
-type: shield
-url: https://wiki.seeedstudio.com/XIAO_nRF52840_Getting_Started/
-requires: [xiao_ble]

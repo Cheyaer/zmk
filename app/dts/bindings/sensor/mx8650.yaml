@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: MX8650 optical mouse sensor
+
+compatible: "zmk,mx8650"
+
+include: base.yaml
+
+properties:
+  sclk-gpios:
+    type: phandle-array
+    required: true
+
+  sdio-gpios:
+    type: phandle-array
+    required: true
+
+  
+
+  cpi:
+    type: int
+    default: 800
+    enum:
+      - 800
+      - 1000
+      - 1200
+      - 1600
+
+  poll-interval-ms:
+    type: int
+    default: 10

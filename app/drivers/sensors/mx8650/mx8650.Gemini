@@ -1,0 +1,214 @@
+// #pragma GCC optimize ("O0")
+#define DT_DRV_COMPAT zmk_mx8650
+
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/input/input.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+LOG_MODULE_REGISTER(mx8650, LOG_LEVEL_DBG);
+
+/* MX8650 レジスタマップ */
+#define MX8650_REG_PID1        0x00
+#define MX8650_REG_PID2        0x01
+#define MX8650_REG_STATUS      0x02
+#define MX8650_REG_DELTA_X     0x03
+#define MX8650_REG_DELTA_Y     0x04
+
+/* ポーリング間隔 (10ms = 100Hz) */
+#define MX8650_POLL_INTERVAL_MS 20
+
+/* ピン設定後のウェイト時間*/
+#define MX8650_PIN_WAIT_MS 10
+
+struct mx8650_config {
+    struct gpio_dt_spec sdio_gpio;
+    struct gpio_dt_spec sclk_gpio;
+};
+
+struct mx8650_data {
+    const struct device *dev;
+    struct k_timer poll_timer;
+    struct k_work poll_work;
+};
+
+// GPIO操作のヘルパー関数
+static inline void mx8650_clk_lo(const struct mx8650_config *cfg)
+{
+    gpio_pin_set_dt(&cfg->sclk_gpio, 0);
+    k_busy_wait(MX8650_PIN_WAIT_MS);
+}
+
+static inline void mx8650_clk_hi(const struct mx8650_config *cfg)
+{
+    gpio_pin_set_dt(&cfg->sclk_gpio, 1);
+    k_busy_wait(MX8650_PIN_WAIT_MS);
+}
+
+static inline void mx8650_sdio_out(const struct mx8650_config *cfg)
+{
+    gpio_pin_configure_dt(&cfg->sdio_gpio, 
+        GPIO_OUTPUT | (cfg->sdio_gpio.dt_flags & GPIO_ACTIVE_LOW));
+}
+
+static inline void mx8650_sdio_in(const struct mx8650_config *cfg)
+{
+    gpio_pin_configure_dt(&cfg->sdio_gpio, GPIO_DISCONNECTED);
+}
+
+/* --- Bit-Banging 通信関数 --- */
+
+static void mx8650_write_reg(const struct device *dev, uint8_t reg, uint8_t val) {
+    const struct mx8650_config *config = dev->config;
+    uint8_t addr = reg | 0x80; // Write: Bit7 = 1
+
+    // SDIOを出力モードへ
+    mx8650_sdio_out(config);
+
+    // アドレス送信 (MSB first)
+    for (int i = 7; i >= 0; i--) {
+        mx8650_clk_lo(config);
+        gpio_pin_set_dt(&config->sdio_gpio, (addr >> i) & 0x01);
+        k_busy_wait(MX8650_PIN_WAIT_MS);
+        mx8650_clk_hi(config);
+    }
+
+    // データ送信 (MSB first)
+    for (int i = 7; i >= 0; i--) {
+        mx8650_clk_lo(config);
+        gpio_pin_set_dt(&config->sdio_gpio, (val >> i) & 0x01);
+        k_busy_wait(MX8650_PIN_WAIT_MS);
+        mx8650_clk_hi(config);
+    }
+
+    mx8650_clk_lo(config);
+}
+
+static uint8_t mx8650_read_reg(const struct device *dev, uint8_t reg) {
+    const struct mx8650_config *config = dev->config;
+    uint8_t addr = reg & 0x7F; // Read: Bit7 = 0
+    uint8_t val = 0;
+
+    // SDIOを出力モードへ
+    mx8650_sdio_out(config);
+
+    // アドレス送信 (MSB first)
+    for (int i = 7; i >= 0; i--) {
+        mx8650_clk_lo(config);
+        gpio_pin_set_dt(&config->sdio_gpio, (addr >> i) & 0x01);
+        mx8650_clk_hi(config);
+    }
+
+    // SDIOを入力モードへ切り替え (重要：ハイインピーダンス化)
+    mx8650_clk_lo(config);
+    mx8650_sdio_in(config);
+    k_busy_wait(MX8650_PIN_WAIT_MS); // T_SRAD (アドレス送信後のセンサー準備待ち)
+
+    // データ受信 (MSB first)
+    for (int i = 7; i >= 0; i--) {
+        mx8650_clk_lo(config);
+        mx8650_clk_hi(config);
+        if (gpio_pin_get_dt(&config->sdio_gpio)) {
+            val |= (1 << i);
+        }
+    }
+    mx8650_clk_lo(config);
+
+    return val;
+}
+
+/* --- データ読み取り・イベント送信 --- */
+
+static void mx8650_poll_work_handler(struct k_work *work) {
+    struct mx8650_data *data = CONTAINER_OF(work, struct mx8650_data, poll_work);
+    const struct device *dev = data->dev;
+
+    // 1. Statusを必ず最初に読む (ここでDelta X/Yがラッチされる)
+    uint8_t status = mx8650_read_reg(dev, MX8650_REG_STATUS);
+
+    // Bit7 が 0 ならモーションなし
+    if (!(status& 0x80)) {
+        return;
+    }
+
+    // 2. 8bitの符号付き整数(2の補数)として読み出す
+    int8_t dx = (int8_t)mx8650_read_reg(dev, MX8650_REG_DELTA_X);
+    int8_t dy = (int8_t)mx8650_read_reg(dev, MX8650_REG_DELTA_Y);
+
+    // 3. Zephyr input サブシステムへ相対移動量を報告
+    // ※ sync を true にしてイベントを確定させる
+    if (dx > 1 || dx < -1) {
+        input_report_rel(dev, INPUT_REL_X, dx, false, K_NO_WAIT);
+    }
+    if (dy > 1 || dy < -1) {
+        // センサーの実装向きによって反転(-dy)が必要な場合があります
+        input_report_rel(dev, INPUT_REL_Y, dy, true, K_NO_WAIT);
+    }
+
+}
+
+static void mx8650_timer_handler(struct k_timer *timer) {
+    struct mx8650_data *data = CONTAINER_OF(timer, struct mx8650_data, poll_timer);
+    k_work_submit(&data->poll_work);
+}
+
+/* --- 初期化 --- */
+static int mx8650_init(const struct device *dev) {
+    const struct mx8650_config *config = dev->config;
+    struct mx8650_data *data = dev->data;
+    LOG_INF("MX8650: Initializing driver instance %p", dev);
+
+    data->dev = dev;
+
+    if (!gpio_is_ready_dt(&config->sdio_gpio)) {
+        LOG_ERR("SDIO GPIO not ready");
+        return -ENODEV;
+    }
+
+    if (!gpio_is_ready_dt(&config->sclk_gpio)) {
+        LOG_ERR("SCLK GPIO not ready");
+        return -ENODEV;
+    }
+
+    // SCLKは常に出力で初期化 (アイドル時Highに設定)
+    gpio_pin_configure_dt(&config->sclk_gpio,
+        GPIO_OUTPUT| (config->sclk_gpio.dt_flags & GPIO_ACTIVE_LOW));
+    gpio_pin_set_dt(&config->sclk_gpio, 1);
+
+    // 疎通確認：PIDを読み込む
+    k_sleep(K_MSEC(50)); // センサー起動待ち
+    uint8_t pid1 = mx8650_read_reg(dev, MX8650_REG_PID1);
+    uint8_t pid2 = mx8650_read_reg(dev, MX8650_REG_PID2);
+    LOG_INF("MX8650 Product MX8650 PID1=0x%02x PID2=0x%02x", pid1, pid2);
+    if (pid1 != 0x30) {
+        LOG_WRN("Unexpected Product ID! Wiring or communication error possible.");
+    }
+
+    // ポーリング用のタイマーとワークキューを初期化・起動
+    k_work_init(&data->poll_work, mx8650_poll_work_handler);
+    k_timer_init(&data->poll_timer, mx8650_timer_handler, NULL);
+    k_timer_start(&data->poll_timer, K_MSEC(MX8650_POLL_INTERVAL_MS), K_MSEC(MX8650_POLL_INTERVAL_MS));
+
+    return 0;
+}
+
+/* デバイス登録 */
+static struct mx8650_data mx8650_data;
+
+static const struct mx8650_config mx8650_config = {
+    .sdio_gpio = GPIO_DT_SPEC_GET(DT_NODELABEL(mx8650), sdio_gpios),
+    .sclk_gpio = GPIO_DT_SPEC_GET(DT_NODELABEL(mx8650), sclk_gpios),
+};
+
+DEVICE_DT_DEFINE(
+    DT_NODELABEL(mx8650),
+    mx8650_init,
+    NULL,
+    &mx8650_data,
+    &mx8650_config,
+    POST_KERNEL,
+    CONFIG_SENSOR_INIT_PRIORITY,
+    NULL
+);

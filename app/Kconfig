@@ -710,7 +710,9 @@ osource "$(ZMK_CONFIG)/boards/shields/*/Kconfig.shield"
 
 # This loads ZMK's sensible defaults
 rsource "Kconfig.defaults"
-
+# 外部モジュールの Kconfig を直接読み込む
+osource "/workspaces/zmkfirmware/modules/zmk-input-behavior-listener/Kconfig"
+osource "/workspaces/zmkfirmware/modules/zmk-analog-input-driver/Kconfig"
 source "Kconfig.zephyr"
+source "/workspaces/zmkfirmware/app/drivers/sensors/mx8650/Kconfig"
 
-osource "drivers/sensor/mx8650/Kconfig"
