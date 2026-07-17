@@ -714,5 +714,5 @@ rsource "Kconfig.defaults"
 osource "/workspaces/zmkfirmware/modules/zmk-input-behavior-listener/Kconfig"
 osource "/workspaces/zmkfirmware/modules/zmk-analog-input-driver/Kconfig"
 source "Kconfig.zephyr"
-source "/workspaces/zmkfirmware/app/drivers/sensors/mx8650/Kconfig"
+rsource "drivers/input/Kconfig"
 

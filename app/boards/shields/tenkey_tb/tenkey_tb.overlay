@@ -7,31 +7,25 @@
 / {
     chosen {
         zmk,kscan = &kscan0;
-        zmk,physical-layout = &physical_layout0;
+        zmk,matrix-transform = &default_transform;
     };
 
-    /* 光学式センサー (D0, D1) */
     mx8650: mx8650 {
         compatible = "zmk,mx8650";
         status = "okay";
-        
-        /* D0 (P0.02) を SDIO に設定 */
-        sdio-gpios = <&gpio0 2 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
-        /* D1 (P0.03) を SCLK に設定 */
-        sclk-gpios = <&gpio0 3 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
-         
+        motswk-gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>; /* D17 / P1.03 */
+        sdio-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;   /* D19 / P1.07 */
+        irq-gpios = <&xiao_d 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        poll-interval-ms = <8>;
         cpi = <800>;
-        poll-interval-ms = <20>;
-
     };
 
-    /* エンコーダー (D8, D9) */
     left_encoder: encoder_left {
         compatible = "alps,ec11";
         a-gpios = <&gpio1 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
         b-gpios = <&gpio1 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
         steps = <24>;
-        status = "okay"; 
+        status = "okay";
     };
 
     sensors {
@@ -39,8 +33,17 @@
         sensors = <&left_encoder>;
         triggers-per-rotation = <18>;
     };
+
+    aliases {
+        led-red = &user_led_r;
+        led-green = &user_led_g;
+        led-blue = &user_led_b;
+    };
+
+    leds {
+        compatible = "gpio-leds";
+        user_led_r: led_0 { gpios = <&gpio0 26 GPIO_ACTIVE_LOW>; label = "Red LED"; };
+        user_led_g: led_1 { gpios = <&gpio0 30 GPIO_ACTIVE_LOW>; label = "Green LED"; };
+        user_led_b: led_2 { gpios = <&gpio0 6  GPIO_ACTIVE_LOW>; label = "Blue LED"; };
+    };
 };
-// &i2c0 { status = "disabled"; };
-// &spi0 { status = "disabled"; };
-// &uart0 { status = "disabled"; };
-// &adc { status = "disabled"; };

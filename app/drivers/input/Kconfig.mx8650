@@ -1,0 +1,34 @@
+/* drivers/input/Kconfig.mx8650 */
+
+menuconfig INPUT_MX8650
+	bool "MX8650 optical sensor"
+	default y
+	depends on DT_HAS_ZMK_MX8650_ENABLED
+	depends on GPIO
+	depends on INPUT
+	select INPUT_THREAD
+	help
+	  Enable MX8650 GPIO BitBang optical sensor driver.
+
+if INPUT_MX8650
+
+config INPUT_MX8650_POLL_INTERVAL_MS
+	int "Polling interval (ms)"
+	default 8
+	range 1 1000
+
+config INPUT_MX8650_VERIFY_WRITE
+	bool "Verify register writes"
+	default n
+
+config INPUT_MX8650_RETRY_COUNT
+	int "Communication retry count"
+	default 2
+	range 0 10
+
+config INPUT_MX8650_DEADZONE
+	int "Movement deadzone"
+	default 1
+	range 0 32
+
+endif

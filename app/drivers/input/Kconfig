@@ -1,0 +1,7 @@
+/* drivers/input/Kconfig */
+
+menu "Input drivers"
+
+    rsource "Kconfig.mx8650"
+
+    endmenu

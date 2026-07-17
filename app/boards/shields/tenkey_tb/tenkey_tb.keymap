@@ -14,9 +14,10 @@
 #define ZMK_POINTING_DEFAULT_SCRL_VAL 120
 
 // 速度変更用レイヤー番号
-#define WARP 4      // 速度加速用レイヤー
-#define SNIPE 5     // 速度減速用レイヤー
-#define BSCRL 6     // ボールスクロール用レイヤー
+#define WARP    4   // 速度加速用レイヤー
+#define SNIPEM  5   // 速度減速用レイヤー(mac)
+#define SNIPEW  6   // 速度減速用レイヤー(windows)
+#define BSCRL   7   // ボールスクロール用レイヤー
 
 
 &msc_input_listener {
@@ -25,7 +26,7 @@
         input-processors = <&zip_wheel_scaler 4 1>;
     };
     precision {
-        layers = <SNIPE>;
+        layers = <SNIPEM SNIPEW>;
         input-processors = <&zip_wheel_scaler 1 2>;
     };
     ballscroll {
@@ -45,7 +46,7 @@
         input-processors = <&zip_xy_scaler 2 1>;
     };
     precision {
-        layers = <SNIPE>;
+        layers = <SNIPEM SNIPEW>;
         input-processors = <&zip_xy_scaler 1 4>;
     };
     ballscroll {
@@ -94,14 +95,14 @@
                 &macro_tap &kp C
                 // 9
                 &macro_tap &kp N9
-                // 4
-                &macro_tap &kp N4
-                // w
-                &macro_tap &kp W
+                // W
+                &macro_press &kp LSHIFT &macro_tap &kp W &macro_release &kp LSHIFT
                 // s
                 &macro_tap &kp S
                 // DOLLAR (Shift + 4)
                 &macro_press &kp LSHIFT &macro_tap &kp N4 &macro_release &kp LSHIFT
+                // Enter
+                &macro_tap &kp ENTER
             >;
         };
 
@@ -156,9 +157,9 @@
         // 左下:L1/L点| 右クリ   | なし
         default_layer_mac {
             bindings = <
-                &bt BT_SEL 2    &kp A           &lmk 1 MB4  &lmk 1 MB4     
-                &ch_macro_win   &bt BT_SEL 3    &mkp MB3    &mkp MB3        
-                &mkp LCLK       &none           &mkp MB2    &mkp MB2      
+                &bt BT_SEL 2    &kp A           &lmk BSCRL MB4  &lmk 1 MB5     
+                &ch_macro_win   &bt BT_SEL 3    &mkp MB3    &mo WARP        
+                &mkp LCLK       &none           &mkp MB2    &mo SNIPEM      
             >;
             sensor-bindings = <&mouse_scroll_y_encoder>; 
        };
@@ -182,9 +183,9 @@
         // 左下:L1/L点| 右クリ   | なし
         default_layer_win {
             bindings = <
-                &bt BT_SEL 2        &kp A           &lmk 3 MB4     &lmk 3 MB4
-                &ch_macro_mac       &bt BT_SEL 3    &mkp MCLK      &mkp MCLK
-                &mkp LCLK           &none           &mkp RCLK      &mkp RCLK
+                &bt BT_SEL 2        &kp A           &lmk BSCRL MB4     &lmk 3 MB5
+                &ch_macro_mac       &bt BT_SEL 3    &mkp MCLK      &mkp WARP
+                &mkp LCLK           &none           &mkp RCLK      &mkp SNIPEW
             >;
             sensor-bindings = <&mouse_scroll_y_encoder>; 
         };
@@ -212,13 +213,23 @@
             >;
        };
 
-        // 速度提言用レイヤー
-        // キーマップの変更を行わない
-        snipe_layer {
+        // 速度減速用レイヤー(mac)
+        // コピペ関連のショートカットキーを配置
+        snipe_mac_layer {
             bindings = <
-                &trans          &trans          &trans     &trans
-                &trans          &trans          &trans     &trans   
-                &trans          &trans          &trans     &trans   
+                &trans          &trans          &kp LCMD      &kp LSHFT
+                &trans          &trans          &kp LG(C)     &trans   
+                &trans          &trans          &kp LG(V)     &trans   
+            >;
+       };
+
+        // 速度減速用レイヤー(windows)
+        // コピペ関連のショートカットキーを配置
+        snipe_win_layer {
+            bindings = <
+                &trans          &trans          &kp LCTRL     &kp LSHFT
+                &trans          &trans          &kp LC(C)     &trans   
+                &trans          &trans          &kp LC(V)     &trans   
             >;
        };
 

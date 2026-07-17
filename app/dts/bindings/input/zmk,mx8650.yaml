@@ -1,0 +1,44 @@
+/* dts/bindings/input/zmk,mx8650.yaml */
+
+description: MX8650 GPIO BitBang optical sensor
+
+compatible: "zmk,mx8650"
+
+include: base.yaml
+
+properties:
+
+  motswk-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      MOTSWK clock GPIO.
+
+  sdio-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      Bidirectional SDIO GPIO.
+
+  irq-gpios:
+    type: phandle-array
+    required: false
+    description: |
+      Motion interrupt GPIO.
+
+  poll-interval-ms:
+    type: int
+    default: 8
+    description: |
+      Poll interval when irq-gpios is not present.
+
+  cpi:
+    type: int
+    default: 800
+    enum:
+      - 800
+      - 1000
+      - 1200
+      - 1600
+    description: |
+      Sensor resolution configured through the MX8650 configuration register.
